@@ -5,6 +5,7 @@ import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { useFinancial } from '../context/FinancialContext';
 import { Transaction } from '../types';
 import { cn } from '../lib/utils';
+import { getPersistedQueryParams, mergeMissingPersistedParams, persistQueryParams } from '../lib/queryPersistence';
 import { TrendingDown, TrendingUp, Scissors, Sparkles, Plus, Check, Percent, DollarSign, AlertCircle } from 'lucide-react';
 
 const DISCRETIONARY_CATEGORIES = [
@@ -53,6 +54,7 @@ function ExpenseOptimizationContent() {
       if (hasChanged) {
         const query = current.toString();
         const url = query ? `${pathname}?${query}` : pathname;
+        persistQueryParams(current);
         router.replace(url, { scroll: false });
       }
     }, 500);
@@ -76,6 +78,43 @@ function ExpenseOptimizationContent() {
   });
   const [customMonthly, setCustomMonthly] = useState(() => Number(searchParams.get('cm')) || 0);
   const [customOneTime, setCustomOneTime] = useState(() => Number(searchParams.get('cot')) || 0);
+
+  useEffect(() => {
+    const savedParams = getPersistedQueryParams();
+    if (!savedParams) return;
+
+    const currentParams = new URLSearchParams(Array.from(searchParams.entries()));
+    const mergedParams = mergeMissingPersistedParams(currentParams, savedParams, Array.from(savedParams.keys()));
+    if (!mergedParams) return;
+
+    const query = mergedParams.toString();
+    persistQueryParams(mergedParams);
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+
+    const timeoutId = window.setTimeout(() => {
+      const savedCuts = mergedParams.get('cuts');
+      if (savedCuts) setSelectedCuts(new Set(savedCuts.split(',')));
+
+      const readNumber = (key: string) => {
+        const value = mergedParams.get(key);
+        return value === null || value === '' ? null : Number(value);
+      };
+
+      const years = readNumber('ey');
+      if (years !== null) setYearsToInvest(years);
+
+      const rate = readNumber('er');
+      if (rate !== null) setReturnRate(rate);
+
+      const monthly = readNumber('cm');
+      if (monthly !== null) setCustomMonthly(monthly);
+
+      const oneTime = readNumber('cot');
+      if (oneTime !== null) setCustomOneTime(oneTime);
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [pathname, router, searchParams]);
 
   // Sync state changes to URL
   useEffect(() => {
